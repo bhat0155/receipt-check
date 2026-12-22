@@ -6,7 +6,7 @@ dotenv.config({
 });
 async function runCleanup(){
     try{
-        console.log("sarting cleanup job");
+        console.log("starting cleanup job");
         // cut off time, 5 mins from now
         const FIVE_MINS_IN_MS = 5*60*1000;
         const cutOff = new Date(Date.now()-FIVE_MINS_IN_MS);

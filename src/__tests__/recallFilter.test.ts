@@ -1,4 +1,4 @@
-import { transformAndFilterRecalls, RecallItem } from "../utils/recallFilter";
+import { transformAndFilterRecalls } from "../utils/recallFilter";
 
 describe("transform and filter recalls", ()=>{
     const fixedNow = new Date("2025-11-30T00:00:00Z");

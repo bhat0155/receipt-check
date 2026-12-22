@@ -1,36 +1,36 @@
-import OpenAI from "openai"
+import OpenAI from "openai";
 import dotenv from "dotenv";
-import { response } from "express";
 
 dotenv.config();
 
 // setup open ai
 const openai = new OpenAI({
     apiKey: process.env.OPEN_AI_API_KEY
-})
+});
 
-interface RecallMatch {
-    purchasedItems: string,
-    recallTitle: string,
-    recallId: string,
-    reason: string
+const MODEL = "gpt-4o-mini";
+
+export interface RecallMatch {
+    purchasedItemName: string;
+    recallTitle: string;
+    recallId: string;
+    reason: string;
 }
 
-interface PurchasedItem {
-    name: string,
-    quantity: number
+export interface PurchasedItem {
+    name: string;
+    quantity?: number;
+    price?: number;
 }
 
 interface RecallItem {
-    id: string,
-    title: string,
-    category: string,
+    id: string;
+    title: string;
+    category: string;
 }
 
-
 export const llmService = {
-    async extractItems(rawText: string){
-       console.log("sending the text to openAi")
+    async extractItems(rawText: string): Promise<PurchasedItem[]> {
         const prompt = `
       You are an expert receipt parser. 
       Analyze the following unstructured receipt text and extract the purchased items.
@@ -46,44 +46,40 @@ export const llmService = {
       ${rawText}
     `;
 
-        try{
+        try {
             const completion = await openai.chat.completions.create({
                 messages: [
-                    {role: "system", content: "You are a helpful assistant designed to output JSON"},
-                    {role: "user", content: prompt}
+                    { role: "system", content: "You are a helpful assistant designed to output JSON" },
+                    { role: "user", content: prompt }
                 ],
-                model: "gpt-4o-mini",
-                response_format: {type: "json_object"}
+                model: MODEL,
+                response_format: { type: "json_object" }
             });
             const content = completion.choices[0].message.content;
-            if(!content){
-                throw new Error("Open AI returned empty array")
+            if (!content) {
+                throw new Error("Open AI returned empty array");
             }
-            console.log("open ai response", content);
 
             // parse the json
-            const parsed = JSON.parse(content);
-            console.log({final: parsed.items})
-            return parsed.items
+            const parsed = JSON.parse(content) as { items?: PurchasedItem[] };
+            return parsed.items as PurchasedItem[];
 
-        }catch(err){
-            console.log(`LLM error: ${err}`)
-            throw new Error("failed to parse receipt with openAi")
+        } catch (err) {
+            // log the error itself, never the receipt text or model output
+            console.error("LLM error:", err);
+            throw new Error("failed to parse receipt with openAi");
         }
     },
 
 
     // recall comparison function
-    async compareWithRecall(purchasedItems: PurchasedItem[], recalledItems:RecallItem[]): Promise<RecallMatch[]>{
-        console.log(`comparing ${purchasedItems.length} purchased items against ${recalledItems.length} recalled items`);
-        //format text 
-        const purchasedItemsList = purchasedItems.map((item)=>`-${item.name}`).join("\n")
-        console.log({purchasedItemsList})
-        
+    async compareWithRecall(purchasedItems: PurchasedItem[], recalledItems: RecallItem[]): Promise<RecallMatch[]> {
+        // format text
+        const purchasedItemsList = purchasedItems.map((item) => `-${item.name}`).join("\n");
 
         // include id, title and category to give llm enough context
-        const recallsList = recalledItems.map((item)=>`[ID: ${item.id}] (${item.category}) ${item.title}`).join("/n");
-        console.log({recallsList})
+        const recallsList = recalledItems.map((item) => `[ID: ${item.id}] (${item.category}) ${item.title}`).join("\n");
+
         // ask for jsonObject with a "matches" key
         const systemPrompt = `
             You are a safety expert AI. Your task is to compare a user's grocery receipt against a list of active government recalls.
@@ -120,38 +116,36 @@ export const llmService = {
             Find the matches now.
         `;
 
-        try{
-           const response = await openai.chat.completions.create({
-                model: 'gpt-4o-mini', 
+        try {
+            const response = await openai.chat.completions.create({
+                model: MODEL,
                 messages: [
                     { role: "system", content: systemPrompt },
                     { role: "user", content: userPrompt }
                 ],
                 response_format: { type: "json_object" },
-                temperature: 0.1 
+                temperature: 0.1
             });
-             const content = response.choices[0].message.content;
-             if(!content){
+            const content = response.choices[0].message.content;
+            if (!content) {
                 throw new Error("open returned empty response");
-             }
+            }
 
-             // parse
-             const parsedResult = JSON.parse(content);
+            // parse
+            const parsedResult = JSON.parse(content) as { matches?: unknown };
 
-             // safety check that matches exist and is an array
-             if(!parsedResult.matches || !Array.isArray(parsedResult.matches)){
+            // safety check that matches exist and is an array
+            if (!parsedResult.matches || !Array.isArray(parsedResult.matches)) {
                 console.warn("llm returned valid json but does not have matched array");
-                return[];
-             }
+                return [];
+            }
 
-             const matches: RecallMatch[] = parsedResult.matches;
-             console.log(`LLM comparison complete, it returned ${matches.length} matches`);
-             return matches;
-        }catch(err){
-            console.log(`LLM comparison error: ${err}`);
-            throw new Error(`Failed to compare purchased Items with recalled Items: ${err}`)
+            return parsedResult.matches as RecallMatch[];
+        } catch (err) {
+            console.error("LLM comparison error:", err);
+            throw new Error(`Failed to compare purchased Items with recalled Items: ${err}`);
         }
 
     }
-   
-}
+
+};
